@@ -2,23 +2,19 @@ name: Auto Update SmartDNS & WebUI SHA
 
 on:
   schedule:
-    # 每天北京时间 6:00（UTC+8，即 UTC 22:00）
+    # 每天北京时间 6:00（UTC+8, 即 UTC 22:00）
     - cron: '0 22 * * *'
   workflow_dispatch:
 
 jobs:
   update-sha-and-msg:
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
 
       - name: Get latest smartdns tag, commit SHA and message (base64)
         id: smartdns
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -58,7 +54,6 @@ jobs:
 
           tags = fetch("https://api.github.com/repos/PikuZheng/smartdns/tags?per_page=100")
           candidates = []
-
           for item in tags:
               name = str(item.get("name", "")).strip()
               if name and is_ui_tag(name):
@@ -70,25 +65,19 @@ jobs:
           selected = max(candidates, key=sort_key)
           print(f"SELECTED_TAG={selected}")
 
-          ref = fetch(
-              f"https://api.github.com/repos/PikuZheng/smartdns/git/ref/tags/{selected}"
-          )
+          ref = fetch(f"https://api.github.com/repos/PikuZheng/smartdns/git/ref/tags/{selected}")
           obj = ref.get("object", {})
           obj_type = obj.get("type")
           obj_sha = obj.get("sha")
 
           if obj_type == "tag":
-              tag_obj = fetch(
-                  f"https://api.github.com/repos/PikuZheng/smartdns/git/tags/{obj_sha}"
-              )
+              tag_obj = fetch(f"https://api.github.com/repos/PikuZheng/smartdns/git/tags/{obj_sha}")
               obj_sha = tag_obj.get("object", {}).get("sha")
 
           if not obj_sha:
               raise SystemExit(f"Failed to resolve tag commit for {selected}")
 
-          commit = fetch(
-              f"https://api.github.com/repos/PikuZheng/smartdns/git/commits/{obj_sha}"
-          )
+          commit = fetch(f"https://api.github.com/repos/PikuZheng/smartdns/git/commits/{obj_sha}")
           message = commit.get("message", "").splitlines()[0].strip()
           msg_b64 = base64.b64encode(message.encode("utf-8")).decode("utf-8")
 
@@ -119,7 +108,6 @@ jobs:
           pkg_version=$(echo "$pkg_version" | sed 's/[[:space:]]*$//' | sed 's/^[[:space:]]*//')
           webui_version=$(sed -nE "s/^[[:space:]]*SMARTDNS_WEBUI_VERSION:=[[:space:]]*(.*)/\1/p" Makefile || true)
           webui_version=$(echo "$webui_version" | sed 's/[[:space:]]*$//' | sed 's/^[[:space:]]*//')
-
           echo "smartdns_sha=${smartdns_sha:-}" >> $GITHUB_OUTPUT
           echo "webui_sha=${webui_sha:-}" >> $GITHUB_OUTPUT
           echo "pkg_release=${pkg_release:-}" >> $GITHUB_OUTPUT
@@ -141,81 +129,58 @@ jobs:
           SMARTDNS_WEBUI_RELEASE_TAG: ${{ steps.webui_release.outputs.tag }}
         run: |
           python3 - <<'PY'
-          import os
-          import base64
-          import re
-          import sys
-          import subprocess
+          import os, base64, re, sys, subprocess
 
-          def b64_decode(value):
+          def b64_decode(v):
               try:
-                  return base64.b64decode(value).decode("utf-8", errors="replace")
+                  return base64.b64decode(v).decode('utf-8', errors='replace')
               except Exception:
                   return ""
 
-          def short(value, limit=80):
-              value = (value or "").splitlines()[0].strip()
-              if len(value) > limit:
-                  return value[:limit].rstrip() + "…"
-              return value
+          def short(s, limit=80):
+              s = (s or "").splitlines()[0].strip()
+              if len(s) > limit:
+                  return s[:limit].rstrip() + "…"
+              return s
 
           repo_makefile = "Makefile"
 
-          sd_sha = os.environ.get("SMARTDNS_SHA", "").strip()
-          sd_msg = b64_decode(os.environ.get("SMARTDNS_MSG_B64", ""))
+          sd_sha = os.environ.get('SMARTDNS_SHA', '').strip()
+          sd_msg = b64_decode(os.environ.get('SMARTDNS_MSG_B64', ''))
           sd_msg_short = short(sd_msg, 80)
-          sd_old_sha = os.environ.get("SMARTDNS_OLD_SHA", "").strip()
+          sd_old_sha = os.environ.get('SMARTDNS_OLD_SHA', '').strip()
 
-          wu_sha = os.environ.get("SMARTDNS_WEBUI_SHA", "").strip()
-          wu_msg = b64_decode(os.environ.get("SMARTDNS_WEBUI_MSG_B64", ""))
+          wu_sha = os.environ.get('SMARTDNS_WEBUI_SHA', '').strip()
+          wu_msg = b64_decode(os.environ.get('SMARTDNS_WEBUI_MSG_B64', ''))
           wu_msg_short = short(wu_msg, 80)
-          wu_old_sha = os.environ.get("SMARTDNS_WEBUI_OLD_SHA", "").strip()
+          wu_old_sha = os.environ.get('SMARTDNS_WEBUI_OLD_SHA', '').strip()
 
-          pkg_release = os.environ.get("PKG_RELEASE", "").strip()
-          pkg_version_old = os.environ.get("PKG_VERSION_OLD", "").strip()
-          webui_version_old = os.environ.get(
-              "SMARTDNS_WEBUI_VERSION_OLD", ""
-          ).strip()
+          pkg_release = os.environ.get('PKG_RELEASE', '').strip()
+          pkg_version_old = (os.environ.get('PKG_VERSION_OLD', '') or "").strip()
+          webui_version_old = (os.environ.get('SMARTDNS_WEBUI_VERSION_OLD', '') or "").strip()
 
-          smartdns_release_tag = os.environ.get(
-              "SMARTDNS_RELEASE_TAG", ""
-          ).strip()
-
-          # Strip suffixes and prefixes that are not valid PKG_VERSION characters.
-          tag_version = re.sub(
-              r"(?i)(?:_with_ui|-canary).*$", "", smartdns_release_tag
-          )
-          tag_version = re.sub(r"(?i)^v", "", tag_version)
-
-          # Prevent duplication if the upstream tag already includes 1.2026.
-          prefix = "1.2026."
-          if tag_version.startswith(prefix):
-              numeric_version = tag_version[len(prefix):]
-          else:
-              numeric_version = tag_version
-
-          if not numeric_version:
-              raise SystemExit(
-                  f"Cannot parse SmartDNS version from tag: "
-                  f"{smartdns_release_tag}"
+          smartdns_release_tag = os.environ.get('SMARTDNS_RELEASE_TAG', '').strip()
+          # Tags may contain a version marker after a date prefix, e.g.
+          # 1.2026.v48.5.5_with_ui-canary. Prefer the version after "v".
+          tag_version = re.search(r'[vV](\d+(?:\.\d+)+)', smartdns_release_tag)
+          # Also accept tags without "v", including date-prefixed tags.
+          if not tag_version:
+              tag_version = re.search(
+                  r'(?:^|\.)(\d+(?:\.\d+){2,})(?=[_-]|$)',
+                  smartdns_release_tag
               )
+          if smartdns_release_tag and not tag_version:
+              raise SystemExit(f"Cannot parse SmartDNS version from tag: {smartdns_release_tag}")
+          smartdns_version = "1.2026." + tag_version.group(1) if tag_version else ""
 
-          if not re.fullmatch(r"\d+(?:\.\d+)*", numeric_version):
-              raise SystemExit(
-                  f"Cannot parse SmartDNS version from tag: "
-                  f"{smartdns_release_tag}"
-              )
-
-          smartdns_version = prefix + numeric_version
-
-          webui_release_tag = os.environ.get(
-              "SMARTDNS_WEBUI_RELEASE_TAG", ""
-          ).strip()
-          webui_version = re.sub(r"^[vV]", "", webui_release_tag)
+          webui_release_tag = os.environ.get('SMARTDNS_WEBUI_RELEASE_TAG', '').strip()
+          webui_version = webui_release_tag
+          if webui_version.startswith('v') or webui_version.startswith('V'):
+              webui_version = webui_version[1:]
 
           try:
-              with open(repo_makefile, "r", encoding="utf-8") as file:
-                  lines = file.readlines()
+              with open(repo_makefile, 'r', encoding='utf-8') as f:
+                  lines = f.readlines()
           except FileNotFoundError:
               print("Makefile not found", file=sys.stderr)
               sys.exit(1)
@@ -226,125 +191,82 @@ jobs:
           webui_version_updated = False
           new_lines = []
 
-          for line in lines:
-              stripped = line.lstrip()
-
+          for ln in lines:
+              stripped = ln.lstrip()
               if stripped.startswith("PKG_SOURCE_URL:="):
-                  target = (
-                      "PKG_SOURCE_URL:=https://github.com/PikuZheng/"
-                      "smartdns.git\n"
-                  )
-                  if target != line:
-                      line = target
+                  target = "PKG_SOURCE_URL:=https://github.com/PikuZheng/smartdns.git\n"
+                  if target != ln:
+                      ln = target
                       changed = True
-
               elif stripped.startswith("PKG_SOURCE_VERSION:="):
                   if sd_sha and sd_sha != sd_old_sha:
-                      new_line = f"PKG_SOURCE_VERSION:={sd_sha}\n"
-                      if new_line != line:
-                          line = new_line
+                      new_ln = f"PKG_SOURCE_VERSION:={sd_sha}\n"
+                      if new_ln != ln:
+                          ln = new_ln
                           changed = True
-
               elif stripped.startswith("SMARTDNS_WEBUI_SOURCE_URL:="):
-                  target = (
-                      "SMARTDNS_WEBUI_SOURCE_URL:=https://github.com/"
-                      "PikuZheng/smartdns-webui.git\n"
-                  )
-                  if target != line:
-                      line = target
+                  target = "SMARTDNS_WEBUI_SOURCE_URL:=https://github.com/PikuZheng/smartdns-webui.git\n"
+                  if target != ln:
+                      ln = target
                       changed = True
-
               elif stripped.startswith("SMARTDNS_WEBUI_SOURCE_VERSION:="):
                   if wu_sha and wu_sha != wu_old_sha:
-                      new_line = f"SMARTDNS_WEBUI_SOURCE_VERSION:={wu_sha}\n"
-                      if new_line != line:
-                          line = new_line
+                      new_ln = f"SMARTDNS_WEBUI_SOURCE_VERSION:={wu_sha}\n"
+                      if new_ln != ln:
+                          ln = new_ln
                           changed = True
-
               elif stripped.startswith("PKG_VERSION:="):
-                  if (
-                      smartdns_version
-                      and smartdns_version != pkg_version_old
-                  ):
-                      new_line = f"PKG_VERSION:={smartdns_version}\n"
-                      if new_line != line:
-                          line = new_line
+                  if smartdns_version and smartdns_version != pkg_version_old:
+                      new_ln = f"PKG_VERSION:={smartdns_version}\n"
+                      if new_ln != ln:
+                          ln = new_ln
                           changed = True
                           pkg_version_updated = True
-
               elif stripped.startswith("SMARTDNS_WEBUI_VERSION:="):
-                  if (
-                      webui_version
-                      and webui_version != webui_version_old
-                  ):
-                      new_line = f"SMARTDNS_WEBUI_VERSION:={webui_version}\n"
-                      if new_line != line:
-                          line = new_line
+                  if webui_version and webui_version != webui_version_old:
+                      new_ln = f"SMARTDNS_WEBUI_VERSION:={webui_version}\n"
+                      if new_ln != ln:
+                          ln = new_ln
                           changed = True
                           webui_version_updated = True
-
               elif stripped.startswith("PKG_RELEASE:="):
                   if pkg_version_updated or webui_version_updated:
-                      line = "PKG_RELEASE:=1\n"
+                      ln = "PKG_RELEASE:=1\n"
                       changed = True
                       pkg_release_updated = True
                   else:
                       if sd_sha and sd_sha != sd_old_sha:
                           try:
-                              old = int(
-                                  re.sub(
-                                      r"\D",
-                                      "",
-                                      line.split(":=", 1)[1],
-                                  ) or 0
-                              )
+                              old = int(re.sub(r'\D', '', ln.split(':=', 1)[1]) or 0)
                           except Exception:
                               old = 0
                           new = old + 1 if old >= 0 else 1
-                          line = f"PKG_RELEASE:={new}\n"
+                          ln = f"PKG_RELEASE:={new}\n"
                           changed = True
                           pkg_release_updated = True
-
-              new_lines.append(line)
+              new_lines.append(ln)
 
           if not changed:
               print("No update needed.")
               sys.exit(0)
 
-          with open(repo_makefile, "w", encoding="utf-8") as file:
-              file.writelines(new_lines)
+          with open(repo_makefile, 'w', encoding='utf-8') as f:
+              f.writelines(new_lines)
 
-          def run(command):
-              print("+", " ".join(command))
-              subprocess.check_call(command)
+          def run(cmd):
+              print("+", " ".join(cmd))
+              subprocess.check_call(cmd)
 
-          run([
-              "git",
-              "config",
-              "user.name",
-              "github-actions[bot]",
-          ])
-          run([
-              "git",
-              "config",
-              "user.email",
-              "github-actions[bot]@users.noreply.github.com",
-          ])
+          run(["git", "config", "user.name", "github-actions[bot]"])
+          run(["git", "config", "user.email", "github-actions[bot]@users.noreply.github.com"])
           run(["git", "add", repo_makefile])
 
           sd_changed = bool(sd_sha and sd_sha != sd_old_sha)
           wu_changed = bool(wu_sha and wu_sha != wu_old_sha)
-          version_changed = bool(
-              smartdns_version
-              and smartdns_version != pkg_version_old
-          )
-          webui_ver_changed = bool(
-              webui_version
-              and webui_version != webui_version_old
-          )
+          version_changed = bool(smartdns_version and smartdns_version != (pkg_version_old or "").strip())
+          webui_ver_changed = bool(webui_version and webui_version != (webui_version_old or "").strip())
 
           parts = []
-
           if version_changed:
               parts.append(f"PKG_VERSION -> {smartdns_version}")
           if webui_ver_changed:
@@ -368,27 +290,13 @@ jobs:
         id: webui_release
         run: |
           set -euo pipefail
-          resp=$(curl -sSL \
-            -H "Accept: application/vnd.github.v3+json" \
-            "https://api.github.com/repos/PikuZheng/smartdns-webui/releases/latest" \
-            || true)
-
-          tag=$(echo "$resp" | jq -r \
-            '.tag_name // .name // empty' 2>/dev/null || true)
-
+          resp=$(curl -sSL -H "Accept: application/vnd.github.v3+json" "https://api.github.com/repos/PikuZheng/smartdns-webui/releases/latest" || true)
+          tag=$(echo "$resp" | jq -r '.tag_name // .name // empty' 2>/dev/null || true)
           if [ -z "$tag" ]; then
-            resp2=$(curl -sSL \
-              -H "Accept: application/vnd.github.v3+json" \
-              "https://api.github.com/repos/PikuZheng/smartdns-webui/tags?per_page=1" \
-              || true)
-
-            tag=$(echo "$resp2" | jq -r \
-              '.[0].name // empty' 2>/dev/null || true)
+            resp2=$(curl -sSL -H "Accept: application/vnd.github.v3+json" "https://api.github.com/repos/PikuZheng/smartdns-webui/tags?per_page=1" || true)
+            tag=$(echo "$resp2" | jq -r '.[0].name // empty' 2>/dev/null || true)
           fi
-
-          tag=$(echo "$tag" | tr -d '\r\n' |
-            sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
-
+          tag=$(echo "$tag" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
           echo "tag=$tag" >> $GITHUB_OUTPUT
 
       - name: Show result
