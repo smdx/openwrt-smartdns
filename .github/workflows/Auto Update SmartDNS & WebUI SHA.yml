@@ -9,12 +9,16 @@ on:
 jobs:
   update-sha-and-msg:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
 
       - name: Get latest smartdns tag, commit SHA and message (base64)
         id: smartdns
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
