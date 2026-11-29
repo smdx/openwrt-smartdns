@@ -6,12 +6,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=smartdns
-PKG_VERSION:=1.2026.v48.5.4_with_ui
+PKG_VERSION:=1.2026.v48.5.5_with_ui-canary
 PKG_RELEASE:=1
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://github.com/PikuZheng/smartdns.git
-PKG_SOURCE_VERSION:=fb434ac687d942e024f00c828f05ba28af526485
+PKG_SOURCE_VERSION:=b8ae8aa47b8e3da17b640b626ab9cd9a38f0ca37
 # PKG_MIRROR_HASH:=skip
 
 SMARTDNS_WEBUI_VERSION:=0.1.2
